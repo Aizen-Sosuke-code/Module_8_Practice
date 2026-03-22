@@ -1,0 +1,877 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+namespace PatternsModule08
+{
+    // =========================================================
+    // ===================== DECORATOR ==========================
+    // =========================================================
+
+    #region Report Models
+
+    public class SaleRecord
+    {
+        public int Id { get; set; }
+        public DateTime Date { get; set; }
+        public string ProductName { get; set; }
+        public decimal Amount { get; set; }
+
+        public override string ToString()
+        {
+            return $"SaleId={Id}, Date={Date:yyyy-MM-dd}, Product={ProductName}, Amount={Amount}";
+        }
+    }
+
+    public class UserRecord
+    {
+        public int Id { get; set; }
+        public DateTime RegistrationDate { get; set; }
+        public string Name { get; set; }
+        public int Age { get; set; }
+        public bool IsPremium { get; set; }
+
+        public override string ToString()
+        {
+            return $"UserId={Id}, RegDate={RegistrationDate:yyyy-MM-dd}, Name={Name}, Age={Age}, Premium={IsPremium}";
+        }
+    }
+
+    #endregion
+
+    #region IReport and Base Reports
+
+    public interface IReport
+    {
+        string Generate();
+    }
+
+    public class SalesReport : IReport
+    {
+        protected List<SaleRecord> _sales;
+
+        public SalesReport()
+        {
+            _sales = new List<SaleRecord>
+            {
+                new SaleRecord { Id = 1, Date = new DateTime(2026, 3, 1), ProductName = "Laptop", Amount = 350000 },
+                new SaleRecord { Id = 2, Date = new DateTime(2026, 3, 3), ProductName = "Mouse", Amount = 7000 },
+                new SaleRecord { Id = 3, Date = new DateTime(2026, 3, 6), ProductName = "Keyboard", Amount = 15000 },
+                new SaleRecord { Id = 4, Date = new DateTime(2026, 3, 10), ProductName = "Monitor", Amount = 85000 },
+                new SaleRecord { Id = 5, Date = new DateTime(2026, 3, 12), ProductName = "Phone", Amount = 250000 }
+            };
+        }
+
+        public virtual string Generate()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("=== SALES REPORT ===");
+            foreach (var sale in _sales)
+            {
+                sb.AppendLine(sale.ToString());
+            }
+            return sb.ToString();
+        }
+    }
+
+    public class UserReport : IReport
+    {
+        protected List<UserRecord> _users;
+
+        public UserReport()
+        {
+            _users = new List<UserRecord>
+            {
+                new UserRecord { Id = 1, RegistrationDate = new DateTime(2026, 2, 1), Name = "Alex", Age = 20, IsPremium = false },
+                new UserRecord { Id = 2, RegistrationDate = new DateTime(2026, 2, 5), Name = "Maria", Age = 27, IsPremium = true },
+                new UserRecord { Id = 3, RegistrationDate = new DateTime(2026, 2, 11), Name = "Ivan", Age = 19, IsPremium = false },
+                new UserRecord { Id = 4, RegistrationDate = new DateTime(2026, 2, 18), Name = "Dana", Age = 31, IsPremium = true },
+                new UserRecord { Id = 5, RegistrationDate = new DateTime(2026, 3, 1), Name = "Arman", Age = 24, IsPremium = true }
+            };
+        }
+
+        public virtual string Generate()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("=== USER REPORT ===");
+            foreach (var user in _users)
+            {
+                sb.AppendLine(user.ToString());
+            }
+            return sb.ToString();
+        }
+    }
+
+    #endregion
+
+    #region Report Decorators
+
+    public abstract class ReportDecorator : IReport
+    {
+        protected IReport _report;
+
+        protected ReportDecorator(IReport report)
+        {
+            _report = report;
+        }
+
+        public virtual string Generate()
+        {
+            return _report.Generate();
+        }
+    }
+
+    // Фильтрация по датам
+    public class DateFilterDecorator : ReportDecorator
+    {
+        private readonly DateTime _start;
+        private readonly DateTime _end;
+
+        public DateFilterDecorator(IReport report, DateTime start, DateTime end) : base(report)
+        {
+            _start = start;
+            _end = end;
+        }
+
+        public override string Generate()
+        {
+            string data = _report.Generate();
+            var lines = data.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+
+            var filtered = new List<string>();
+            foreach (var line in lines)
+            {
+                if (line.StartsWith("===") || string.IsNullOrWhiteSpace(line))
+                {
+                    filtered.Add(line);
+                    continue;
+                }
+
+                DateTime extractedDate;
+                if (TryExtractDate(line, out extractedDate))
+                {
+                    if (extractedDate >= _start && extractedDate <= _end)
+                    {
+                        filtered.Add(line);
+                    }
+                }
+            }
+
+            return string.Join(Environment.NewLine, filtered);
+        }
+
+        private bool TryExtractDate(string line, out DateTime date)
+        {
+            date = default;
+
+            string[] parts = line.Split(',');
+            foreach (var part in parts)
+            {
+                string p = part.Trim();
+                if (p.StartsWith("Date="))
+                {
+                    return DateTime.TryParse(p.Replace("Date=", ""), out date);
+                }
+                if (p.StartsWith("RegDate="))
+                {
+                    return DateTime.TryParse(p.Replace("RegDate=", ""), out date);
+                }
+            }
+
+            return false;
+        }
+    }
+
+    // Сортировка
+    public class SortingDecorator : ReportDecorator
+    {
+        private readonly string _criteria;
+
+        public SortingDecorator(IReport report, string criteria) : base(report)
+        {
+            _criteria = criteria.ToLower();
+        }
+
+        public override string Generate()
+        {
+            string data = _report.Generate();
+            var lines = data.Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries).ToList();
+
+            if (lines.Count <= 1)
+                return data;
+
+            string header = lines[0];
+            var body = lines.Skip(1).ToList();
+
+            switch (_criteria)
+            {
+                case "date":
+                    body = body.OrderBy(ExtractDate).ToList();
+                    break;
+                case "amount":
+                    body = body.OrderBy(ExtractAmount).ToList();
+                    break;
+                case "name":
+                    body = body.OrderBy(ExtractName).ToList();
+                    break;
+                case "age":
+                    body = body.OrderBy(ExtractAge).ToList();
+                    break;
+                default:
+                    break;
+            }
+
+            var result = new List<string> { header };
+            result.AddRange(body);
+            return string.Join(Environment.NewLine, result);
+        }
+
+        private DateTime ExtractDate(string line)
+        {
+            string[] parts = line.Split(',');
+            foreach (var part in parts)
+            {
+                string p = part.Trim();
+                if (p.StartsWith("Date="))
+                    return DateTime.Parse(p.Replace("Date=", ""));
+                if (p.StartsWith("RegDate="))
+                    return DateTime.Parse(p.Replace("RegDate=", ""));
+            }
+            return DateTime.MinValue;
+        }
+
+        private decimal ExtractAmount(string line)
+        {
+            string[] parts = line.Split(',');
+            foreach (var part in parts)
+            {
+                string p = part.Trim();
+                if (p.StartsWith("Amount="))
+                    return decimal.Parse(p.Replace("Amount=", ""));
+            }
+            return 0;
+        }
+
+        private string ExtractName(string line)
+        {
+            string[] parts = line.Split(',');
+            foreach (var part in parts)
+            {
+                string p = part.Trim();
+                if (p.StartsWith("Name="))
+                    return p.Replace("Name=", "");
+            }
+            return string.Empty;
+        }
+
+        private int ExtractAge(string line)
+        {
+            string[] parts = line.Split(',');
+            foreach (var part in parts)
+            {
+                string p = part.Trim();
+                if (p.StartsWith("Age="))
+                    return int.Parse(p.Replace("Age=", ""));
+            }
+            return 0;
+        }
+    }
+
+    // Экспорт в CSV
+    public class CsvExportDecorator : ReportDecorator
+    {
+        public CsvExportDecorator(IReport report) : base(report) { }
+
+        public override string Generate()
+        {
+            string data = _report.Generate();
+            var lines = data.Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
+
+            var sb = new StringBuilder();
+            sb.AppendLine("=== CSV EXPORT ===");
+
+            foreach (var line in lines)
+            {
+                if (line.StartsWith("==="))
+                    continue;
+
+                var csvLine = line
+                    .Replace("SaleId=", "")
+                    .Replace("UserId=", "")
+                    .Replace("Date=", "")
+                    .Replace("RegDate=", "")
+                    .Replace("Product=", "")
+                    .Replace("Amount=", "")
+                    .Replace("Name=", "")
+                    .Replace("Age=", "")
+                    .Replace("Premium=", "")
+                    .Replace(", ", ";");
+
+                sb.AppendLine(csvLine);
+            }
+
+            return sb.ToString();
+        }
+    }
+
+    // Экспорт в PDF (симуляция)
+    public class PdfExportDecorator : ReportDecorator
+    {
+        public PdfExportDecorator(IReport report) : base(report) { }
+
+        public override string Generate()
+        {
+            string data = _report.Generate();
+            var sb = new StringBuilder();
+            sb.AppendLine("=== PDF EXPORT ===");
+            sb.AppendLine("########################################");
+            sb.AppendLine(data);
+            sb.AppendLine("########################################");
+            sb.AppendLine("PDF document generated successfully.");
+            return sb.ToString();
+        }
+    }
+
+    // Доп. декоратор: фильтр по сумме продаж
+    public class AmountFilterDecorator : ReportDecorator
+    {
+        private readonly decimal _minAmount;
+
+        public AmountFilterDecorator(IReport report, decimal minAmount) : base(report)
+        {
+            _minAmount = minAmount;
+        }
+
+        public override string Generate()
+        {
+            string data = _report.Generate();
+            var lines = data.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+
+            var filtered = new List<string>();
+            foreach (var line in lines)
+            {
+                if (line.StartsWith("===") || string.IsNullOrWhiteSpace(line))
+                {
+                    filtered.Add(line);
+                    continue;
+                }
+
+                if (line.Contains("Amount="))
+                {
+                    decimal amount = ExtractAmount(line);
+                    if (amount >= _minAmount)
+                        filtered.Add(line);
+                }
+                else
+                {
+                    filtered.Add(line);
+                }
+            }
+
+            return string.Join(Environment.NewLine, filtered);
+        }
+
+        private decimal ExtractAmount(string line)
+        {
+            string[] parts = line.Split(',');
+            foreach (var part in parts)
+            {
+                string p = part.Trim();
+                if (p.StartsWith("Amount="))
+                    return decimal.Parse(p.Replace("Amount=", ""));
+            }
+            return 0;
+        }
+    }
+
+    // Доп. декоратор: фильтр Premium пользователей
+    public class PremiumUserFilterDecorator : ReportDecorator
+    {
+        public PremiumUserFilterDecorator(IReport report) : base(report) { }
+
+        public override string Generate()
+        {
+            string data = _report.Generate();
+            var lines = data.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+
+            var filtered = new List<string>();
+            foreach (var line in lines)
+            {
+                if (line.StartsWith("===") || string.IsNullOrWhiteSpace(line))
+                {
+                    filtered.Add(line);
+                    continue;
+                }
+
+                if (line.Contains("Premium=True"))
+                    filtered.Add(line);
+            }
+
+            return string.Join(Environment.NewLine, filtered);
+        }
+    }
+
+    #endregion
+
+    #region Dynamic Report Builder
+
+    public class ReportRequest
+    {
+        public string ReportType { get; set; } // sales / users
+        public bool UseDateFilter { get; set; }
+        public DateTime StartDate { get; set; }
+        public DateTime EndDate { get; set; }
+        public bool UseSorting { get; set; }
+        public string SortBy { get; set; }
+        public bool UseCsvExport { get; set; }
+        public bool UsePdfExport { get; set; }
+        public bool UseAmountFilter { get; set; }
+        public decimal MinAmount { get; set; }
+        public bool OnlyPremiumUsers { get; set; }
+    }
+
+    public static class ReportBuilder
+    {
+        public static IReport Build(ReportRequest request)
+        {
+            IReport report;
+
+            switch (request.ReportType.ToLower())
+            {
+                case "sales":
+                    report = new SalesReport();
+                    break;
+                case "users":
+                    report = new UserReport();
+                    break;
+                default:
+                    throw new ArgumentException("Неизвестный тип отчета.");
+            }
+
+            if (request.UseDateFilter)
+                report = new DateFilterDecorator(report, request.StartDate, request.EndDate);
+
+            if (request.UseAmountFilter && request.ReportType.ToLower() == "sales")
+                report = new AmountFilterDecorator(report, request.MinAmount);
+
+            if (request.OnlyPremiumUsers && request.ReportType.ToLower() == "users")
+                report = new PremiumUserFilterDecorator(report);
+
+            if (request.UseSorting)
+                report = new SortingDecorator(report, request.SortBy);
+
+            if (request.UseCsvExport)
+                report = new CsvExportDecorator(report);
+
+            if (request.UsePdfExport)
+                report = new PdfExportDecorator(report);
+
+            return report;
+        }
+    }
+
+    #endregion
+
+    // =========================================================
+    // ======================= ADAPTER ==========================
+    // =========================================================
+
+    #region Logger
+
+    public static class Logger
+    {
+        public static void Log(string message)
+        {
+            Console.WriteLine($"[LOG {DateTime.Now:HH:mm:ss}] {message}");
+        }
+
+        public static void Error(string message)
+        {
+            Console.WriteLine($"[ERROR {DateTime.Now:HH:mm:ss}] {message}");
+        }
+    }
+
+    #endregion
+
+    #region Internal Delivery Service
+
+    public interface IInternalDeliveryService
+    {
+        void DeliverOrder(string orderId);
+        string GetDeliveryStatus(string orderId);
+        decimal CalculateDeliveryCost(string orderId, double weight);
+    }
+
+    public class InternalDeliveryService : IInternalDeliveryService
+    {
+        public void DeliverOrder(string orderId)
+        {
+            Logger.Log($"Внутренняя служба: заказ {orderId} передан в доставку.");
+        }
+
+        public string GetDeliveryStatus(string orderId)
+        {
+            return $"Внутренняя служба: заказ {orderId} в пути.";
+        }
+
+        public decimal CalculateDeliveryCost(string orderId, double weight)
+        {
+            decimal cost = 1000 + (decimal)(weight * 200);
+            Logger.Log($"Внутренняя служба: стоимость доставки заказа {orderId} = {cost}");
+            return cost;
+        }
+    }
+
+    #endregion
+
+    #region External Services
+
+    // Внешняя служба A
+    public class ExternalLogisticsServiceA
+    {
+        public void ShipItem(int itemId)
+        {
+            Console.WriteLine($"External A: item {itemId} shipped.");
+        }
+
+        public string TrackShipment(int shipmentId)
+        {
+            return $"External A: shipment {shipmentId} is on warehouse transfer.";
+        }
+
+        public decimal GetPrice(int itemId, double mass)
+        {
+            return 1500 + (decimal)(mass * 250);
+        }
+    }
+
+    // Внешняя служба B
+    public class ExternalLogisticsServiceB
+    {
+        public void SendPackage(string packageInfo)
+        {
+            Console.WriteLine($"External B: package '{packageInfo}' sent.");
+        }
+
+        public string CheckPackageStatus(string trackingCode)
+        {
+            return $"External B: package {trackingCode} delivered to local hub.";
+        }
+
+        public decimal ComputeCost(string packageInfo, double kg)
+        {
+            return 1200 + (decimal)(kg * 300);
+        }
+    }
+
+    // Дополнительная внешняя служба C
+    public class ExternalLogisticsServiceC
+    {
+        public bool StartDelivery(string externalOrderCode)
+        {
+            Console.WriteLine($"External C: delivery started for {externalOrderCode}");
+            return true;
+        }
+
+        public string GetStatusInfo(string externalOrderCode)
+        {
+            return $"External C: order {externalOrderCode} awaiting courier pickup.";
+        }
+
+        public decimal EstimatePrice(double distanceKm, double weightKg)
+        {
+            return 800 + (decimal)(distanceKm * 10) + (decimal)(weightKg * 180);
+        }
+    }
+
+    #endregion
+
+    #region Adapters
+
+    public class LogisticsAdapterA : IInternalDeliveryService
+    {
+        private readonly ExternalLogisticsServiceA _serviceA;
+
+        public LogisticsAdapterA(ExternalLogisticsServiceA serviceA)
+        {
+            _serviceA = serviceA;
+        }
+
+        public void DeliverOrder(string orderId)
+        {
+            try
+            {
+                Logger.Log($"AdapterA: начало доставки заказа {orderId}");
+                int itemId = int.Parse(orderId);
+                _serviceA.ShipItem(itemId);
+                Logger.Log($"AdapterA: заказ {orderId} успешно отправлен");
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"AdapterA: ошибка доставки заказа {orderId}: {ex.Message}");
+            }
+        }
+
+        public string GetDeliveryStatus(string orderId)
+        {
+            try
+            {
+                int shipmentId = int.Parse(orderId);
+                string status = _serviceA.TrackShipment(shipmentId);
+                Logger.Log($"AdapterA: статус получен для заказа {orderId}");
+                return status;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"AdapterA: ошибка получения статуса {orderId}: {ex.Message}");
+                return "Ошибка получения статуса.";
+            }
+        }
+
+        public decimal CalculateDeliveryCost(string orderId, double weight)
+        {
+            try
+            {
+                int itemId = int.Parse(orderId);
+                decimal cost = _serviceA.GetPrice(itemId, weight);
+                Logger.Log($"AdapterA: стоимость доставки заказа {orderId} = {cost}");
+                return cost;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"AdapterA: ошибка расчета стоимости {orderId}: {ex.Message}");
+                return -1;
+            }
+        }
+    }
+
+    public class LogisticsAdapterB : IInternalDeliveryService
+    {
+        private readonly ExternalLogisticsServiceB _serviceB;
+
+        public LogisticsAdapterB(ExternalLogisticsServiceB serviceB)
+        {
+            _serviceB = serviceB;
+        }
+
+        public void DeliverOrder(string orderId)
+        {
+            try
+            {
+                Logger.Log($"AdapterB: начало доставки заказа {orderId}");
+                _serviceB.SendPackage(orderId);
+                Logger.Log($"AdapterB: заказ {orderId} успешно отправлен");
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"AdapterB: ошибка доставки заказа {orderId}: {ex.Message}");
+            }
+        }
+
+        public string GetDeliveryStatus(string orderId)
+        {
+            try
+            {
+                string status = _serviceB.CheckPackageStatus(orderId);
+                Logger.Log($"AdapterB: статус получен для заказа {orderId}");
+                return status;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"AdapterB: ошибка получения статуса {orderId}: {ex.Message}");
+                return "Ошибка получения статуса.";
+            }
+        }
+
+        public decimal CalculateDeliveryCost(string orderId, double weight)
+        {
+            try
+            {
+                decimal cost = _serviceB.ComputeCost(orderId, weight);
+                Logger.Log($"AdapterB: стоимость доставки заказа {orderId} = {cost}");
+                return cost;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"AdapterB: ошибка расчета стоимости {orderId}: {ex.Message}");
+                return -1;
+            }
+        }
+    }
+
+    public class LogisticsAdapterC : IInternalDeliveryService
+    {
+        private readonly ExternalLogisticsServiceC _serviceC;
+
+        public LogisticsAdapterC(ExternalLogisticsServiceC serviceC)
+        {
+            _serviceC = serviceC;
+        }
+
+        public void DeliverOrder(string orderId)
+        {
+            try
+            {
+                Logger.Log($"AdapterC: начало доставки заказа {orderId}");
+                bool result = _serviceC.StartDelivery(orderId);
+
+                if (result)
+                    Logger.Log($"AdapterC: заказ {orderId} успешно отправлен");
+                else
+                    Logger.Error($"AdapterC: заказ {orderId} не был отправлен");
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"AdapterC: ошибка доставки заказа {orderId}: {ex.Message}");
+            }
+        }
+
+        public string GetDeliveryStatus(string orderId)
+        {
+            try
+            {
+                string status = _serviceC.GetStatusInfo(orderId);
+                Logger.Log($"AdapterC: статус получен для заказа {orderId}");
+                return status;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"AdapterC: ошибка получения статуса {orderId}: {ex.Message}");
+                return "Ошибка получения статуса.";
+            }
+        }
+
+        public decimal CalculateDeliveryCost(string orderId, double weight)
+        {
+            try
+            {
+                // Для демонстрации берём фиксированное расстояние
+                double distanceKm = 50;
+                decimal cost = _serviceC.EstimatePrice(distanceKm, weight);
+                Logger.Log($"AdapterC: стоимость доставки заказа {orderId} = {cost}");
+                return cost;
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"AdapterC: ошибка расчета стоимости {orderId}: {ex.Message}");
+                return -1;
+            }
+        }
+    }
+
+    #endregion
+
+    #region Factory
+
+    public static class DeliveryServiceFactory
+    {
+        public static IInternalDeliveryService Create(string type)
+        {
+            switch (type.ToLower())
+            {
+                case "internal":
+                    return new InternalDeliveryService();
+
+                case "externala":
+                    return new LogisticsAdapterA(new ExternalLogisticsServiceA());
+
+                case "externalb":
+                    return new LogisticsAdapterB(new ExternalLogisticsServiceB());
+
+                case "externalc":
+                    return new LogisticsAdapterC(new ExternalLogisticsServiceC());
+
+                default:
+                    throw new ArgumentException("Неизвестный тип службы доставки.");
+            }
+        }
+    }
+
+    #endregion
+
+    // =========================================================
+    // ====================== CLIENT CODE =======================
+    // =========================================================
+
+    class Program
+    {
+        static void Main(string[] args)
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+
+            Console.WriteLine("==================================================");
+            Console.WriteLine("          1. ПАТТЕРН ДЕКОРАТОР");
+            Console.WriteLine("==================================================");
+
+            // Пример 1: отчет по продажам + фильтр по дате + сортировка по сумме + CSV
+            var salesRequest = new ReportRequest
+            {
+                ReportType = "sales",
+                UseDateFilter = true,
+                StartDate = new DateTime(2026, 3, 1),
+                EndDate = new DateTime(2026, 3, 10),
+                UseSorting = true,
+                SortBy = "amount",
+                UseCsvExport = true,
+                UsePdfExport = false,
+                UseAmountFilter = true,
+                MinAmount = 10000
+            };
+
+            IReport salesReport = ReportBuilder.Build(salesRequest);
+            Console.WriteLine(salesReport.Generate());
+
+            Console.WriteLine();
+
+            // Пример 2: отчет по пользователям + только premium + сортировка по имени + PDF
+            var userRequest = new ReportRequest
+            {
+                ReportType = "users",
+                OnlyPremiumUsers = true,
+                UseSorting = true,
+                SortBy = "name",
+                UsePdfExport = true
+            };
+
+            IReport userReport = ReportBuilder.Build(userRequest);
+            Console.WriteLine(userReport.Generate());
+
+            Console.WriteLine();
+            Console.WriteLine("==================================================");
+            Console.WriteLine("            2. ПАТТЕРН АДАПТЕР");
+            Console.WriteLine("==================================================");
+
+            string orderId1 = "101";
+            double weight1 = 2.5;
+
+            IInternalDeliveryService delivery1 = DeliveryServiceFactory.Create("internal");
+            delivery1.DeliverOrder(orderId1);
+            Console.WriteLine(delivery1.GetDeliveryStatus(orderId1));
+            Console.WriteLine($"Стоимость: {delivery1.CalculateDeliveryCost(orderId1, weight1)}");
+            Console.WriteLine();
+
+            IInternalDeliveryService delivery2 = DeliveryServiceFactory.Create("externalA");
+            delivery2.DeliverOrder(orderId1);
+            Console.WriteLine(delivery2.GetDeliveryStatus(orderId1));
+            Console.WriteLine($"Стоимость: {delivery2.CalculateDeliveryCost(orderId1, weight1)}");
+            Console.WriteLine();
+
+            IInternalDeliveryService delivery3 = DeliveryServiceFactory.Create("externalB");
+            delivery3.DeliverOrder("PKG-2026-555");
+            Console.WriteLine(delivery3.GetDeliveryStatus("PKG-2026-555"));
+            Console.WriteLine($"Стоимость: {delivery3.CalculateDeliveryCost("PKG-2026-555", 3.2)}");
+            Console.WriteLine();
+
+            IInternalDeliveryService delivery4 = DeliveryServiceFactory.Create("externalC");
+            delivery4.DeliverOrder("EXT-C-909");
+            Console.WriteLine(delivery4.GetDeliveryStatus("EXT-C-909"));
+            Console.WriteLine($"Стоимость: {delivery4.CalculateDeliveryCost("EXT-C-909", 4.1)}");
+            Console.WriteLine();
+
+            Console.WriteLine("==================================================");
+            Console.WriteLine("Тест завершён.");
+            Console.WriteLine("==================================================");
+        }
+    }
+}
